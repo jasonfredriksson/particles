@@ -2,7 +2,12 @@
 
 A glowing plasma particle visualizer built with C++ and SFML. Features multiple emitter types, color palettes, physics modes, mouse interaction, motion trails, and a bloom post-processing effect.
 
-![Neon Particle Engine](screenshot.png)
+
+<img width="1280" height="716" alt="Captura de pantalla 2026-03-07 125600" src="https://github.com/user-attachments/assets/b4c717bc-a89a-4bfe-a6bc-79216fc53cf8" />
+<img width="1272" height="719" alt="Captura de pantalla 2026-03-07 125612" src="https://github.com/user-attachments/assets/b4a6398f-d18a-4735-ad32-a686d42a2714" />
+<img width="1253" height="717" alt="Captura de pantalla 2026-03-07 125459" src="https://github.com/user-attachments/assets/b9efeeeb-71dc-430f-9085-894ce686d4b7" />
+<img width="1265" height="720" alt="Captura de pantalla 2026-03-07 125513" src="https://github.com/user-attachments/assets/758413ed-f4d7-4668-bdf3-7d36828f2fa0" />
+<img width="1267" height="708" alt="Captura de pantalla 2026-03-07 125527" src="https://github.com/user-attachments/assets/a9f8a48c-71d6-47a0-b724-82b9ba4e1ab9" />
 
 ## Features
 
