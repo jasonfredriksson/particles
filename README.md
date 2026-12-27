@@ -132,7 +132,7 @@ NeonParticleEngine [options]
 
 This is a native desktop application, so the suite uses C++ unit tests plus a short rendered smoke run. Playwright is a browser automation tool and does not apply: there is no web UI to drive.
 
-- **Unit tests** cover color conversion, CLI integer parsing, particle lifetime and drag, emitter spawning, and pool limits. They do not open a window.
+- **Unit tests** cover color conversion, CLI integer parsing, particle lifetime and drag, emitter spawning, and pool limits. They do not open a window or create an OpenGL texture, so they can run on a headless CI runner.
 - **Smoke test** launches the real visualizer for a few dozen frames and writes a screenshot. On Linux CI this runs under Xvfb, a virtual display, because SFML still needs a window and OpenGL context.
 
 ```bash
