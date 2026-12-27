@@ -80,7 +80,7 @@ Particle Emitter::spawn() const {
     switch (type) {
     case EmitterType::Point:
         p.position = position;
-        angle = randFloat(0.f, spread) - spread / 2.f + 270.f; // upward cone
+        angle = randFloat(0.f, spread) - spread / 2.f + 270.f; // 360 = full spray
         angle *= kDegToRad;
         p.velocity = sf::Vector2f(std::cos(angle), std::sin(angle)) * speed * randFloat(0.5f, 1.5f);
         break;

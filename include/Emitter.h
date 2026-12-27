@@ -43,7 +43,7 @@ public:
     float        emitRate       = 200.f;
     float        particleLife   = 2.5f;
     float        speed          = 200.f;
-    float        spread         = 48.f;    // Point cone angle in degrees
+    float        spread         = 360.f;   // Point emission angle in degrees
     float        baseSize       = 3.5f;
     float        ringRadius     = 80.f;
     float        lineLength     = 300.f;

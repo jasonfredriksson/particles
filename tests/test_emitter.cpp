@@ -23,7 +23,10 @@ void testEmitter() {
     CHECK_NEAR(spawned.position.x, 100.f, 0.0001f);
     CHECK_NEAR(spawned.position.y, 80.f, 0.0001f);
     CHECK(spawned.lifetime > 0.f);
-    CHECK(spawned.velocity.y < 0.f); // default cone points upward
+    CHECK(length(spawned.velocity) > 0.f);
+
+    Emitter defaultPoint;
+    CHECK_NEAR(defaultPoint.spread, 360.f, 0.0001f);
     CHECK_NEAR(spawned.acceleration.y, 120.f, 0.0001f);
 
     Emitter ring;
