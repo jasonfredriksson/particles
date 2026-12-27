@@ -1,13 +1,14 @@
 #include "AppConfig.h"
+#include "CliParse.h"
 #include "HUD.h"
 #include "MathUtils.h"
 #include "ParticleSystem.h"
 #include "Random.h"
+#include "SfmlCompat.h"
 
 #include <SFML/Graphics.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <optional>
@@ -34,17 +35,8 @@ void printHelp(const char* argv0) {
         << "  --height N             Window height (default 720)\n"
         << "  --seed N               Seed the particle RNG\n"
         << "  --frames N             Render N frames, then exit\n"
-        << "  --screenshot PATH      Save a PNG of the last rendered frame\n"
+        << "  --screenshot PATH      Save a PNG of the last rendered frame on exit\n"
         << "  --no-hud               Start with the HUD hidden\n";
-}
-
-bool parseUnsigned(const char* text, unsigned int& out) {
-    if (!text || !*text) return false;
-    char* end = nullptr;
-    const unsigned long value = std::strtoul(text, &end, 10);
-    if (end == text || *end != '\0') return false;
-    out = static_cast<unsigned int>(value);
-    return true;
 }
 
 bool parseArgs(int argc, char** argv, Options& opt) {
@@ -110,8 +102,8 @@ sf::Vector2f mouseWorld(const sf::RenderWindow& window) {
 
 bool recreateTargets(sf::RenderTexture& sceneRT, sf::RenderTexture& bloomRT,
                      unsigned int width, unsigned int height) {
-    if (!sceneRT.create(width, height)) return false;
-    if (!bloomRT.create(std::max(1u, width / 4), std::max(1u, height / 4))) return false;
+    if (!resizeRenderTexture(sceneRT, width, height)) return false;
+    if (!resizeRenderTexture(bloomRT, std::max(1u, width / 4), std::max(1u, height / 4))) return false;
     sceneRT.clear(sf::Color::Black);
     sceneRT.display();
     bloomRT.clear(sf::Color::Black);
@@ -121,7 +113,7 @@ bool recreateTargets(sf::RenderTexture& sceneRT, sf::RenderTexture& bloomRT,
 
 bool saveScreenshot(const sf::RenderWindow& window, const std::string& path) {
     sf::Texture texture;
-    if (!texture.create(window.getSize().x, window.getSize().y)) return false;
+    if (!resizeTexture(texture, window.getSize().x, window.getSize().y)) return false;
     texture.update(window);
     return texture.copyToImage().saveToFile(path);
 }
@@ -140,13 +132,16 @@ int main(int argc, char** argv) {
     else seedRngFromDevice();
 
     sf::ContextSettings settings;
-    settings.antialiasingLevel = 4;
+    setAntiAliasing(settings, 4);
 
-    sf::RenderWindow window(
-        sf::VideoMode(opt.width, opt.height),
-        "Neon Particle Engine",
-        sf::Style::Close | sf::Style::Titlebar | sf::Style::Resize,
-        settings);
+    const auto style = sf::Style::Close | sf::Style::Titlebar | sf::Style::Resize;
+#if NEON_SFML3
+    sf::RenderWindow window(makeVideoMode(opt.width, opt.height), "Neon Particle Engine",
+                            style, sf::State::Windowed, settings);
+#else
+    sf::RenderWindow window(makeVideoMode(opt.width, opt.height), "Neon Particle Engine",
+                            style, settings);
+#endif
     if (!window.isOpen()) {
         std::cerr << "Failed to create the application window\n";
         return 1;
@@ -196,11 +191,16 @@ int main(int argc, char** argv) {
     bool trailsEnabled = true;
     int screenshotIndex = 1;
     bool screenshotSaved = false;
+    bool screenshotFailed = false;
+    bool closeRequested = false;
 
     auto applyResize = [&](unsigned int newW, unsigned int newH) {
-        width = std::max(1u, newW);
-        height = std::max(1u, newH);
-        window.setView(sf::View(sf::FloatRect(0.f, 0.f, static_cast<float>(width), static_cast<float>(height))));
+        width = std::max(Config::MinWindowWidth, newW);
+        height = std::max(Config::MinWindowHeight, newH);
+        if (width != newW || height != newH) {
+            window.setSize(sf::Vector2u(width, height));
+        }
+        window.setView(sf::View(makeFloatRect(0.f, 0.f, static_cast<float>(width), static_cast<float>(height))));
         particles.setBounds(width, height);
         trailClear.setSize(sf::Vector2f(static_cast<float>(width), static_cast<float>(height)));
         offscreenOk = recreateTargets(sceneRT, bloomRT, width, height);
@@ -208,120 +208,123 @@ int main(int argc, char** argv) {
         particles.getEmitter().position.y = clamp(particles.getEmitter().position.y, 0.f, static_cast<float>(height));
     };
 
+    auto handleKey = [&](KeyCode code) {
+        Emitter& em = particles.getEmitter();
+        if (code == KeyEscape) {
+            closeRequested = true;
+        } else if (code == KeyH) {
+            hud.visible = !hud.visible;
+        } else if (code == KeyP) {
+            paused = !paused;
+        } else if (code == KeyR) {
+            particles.clear();
+            if (offscreenOk) {
+                sceneRT.clear(sf::Color::Black);
+                sceneRT.display();
+            }
+        } else if (code == KeyB) {
+            bloomEnabled = !bloomEnabled;
+        } else if (code == KeyT) {
+            trailsEnabled = !trailsEnabled;
+            if (!trailsEnabled && offscreenOk) {
+                sceneRT.clear(sf::Color::Black);
+                sceneRT.display();
+            }
+        } else if (code == KeyF12) {
+            const std::string path = "neon-screenshot-" + std::to_string(screenshotIndex++) + ".png";
+            if (saveScreenshot(window, path)) {
+                std::cout << "Saved " << path << "\n";
+            } else {
+                std::cerr << "Failed to save " << path << "\n";
+            }
+        } else if (code == KeyNum1) {
+            em.type = EmitterType::Point;
+        } else if (code == KeyNum2) {
+            em.type = EmitterType::Ring;
+        } else if (code == KeyNum3) {
+            em.type = EmitterType::Line;
+        } else if (code == KeyNum4) {
+            em.type = EmitterType::Burst;
+        } else if (code == KeyNum5) {
+            em.type = EmitterType::Vortex;
+        } else if (code == KeyQ) {
+            em.palette = static_cast<ColorPalette>(
+                (static_cast<int>(em.palette) + static_cast<int>(ColorPalette::COUNT) - 1)
+                % static_cast<int>(ColorPalette::COUNT));
+        } else if (code == KeyW) {
+            em.palette = static_cast<ColorPalette>(
+                (static_cast<int>(em.palette) + 1) % static_cast<int>(ColorPalette::COUNT));
+        } else if (code == KeyA) {
+            em.physics = static_cast<PhysicsMode>(
+                (static_cast<int>(em.physics) + static_cast<int>(PhysicsMode::COUNT) - 1)
+                % static_cast<int>(PhysicsMode::COUNT));
+        } else if (code == KeyS) {
+            em.physics = static_cast<PhysicsMode>(
+                (static_cast<int>(em.physics) + 1) % static_cast<int>(PhysicsMode::COUNT));
+        } else if (code == KeyUp) {
+            em.emitRate = std::min(Config::MaxEmitRate, em.emitRate + 50.f);
+        } else if (code == KeyDown) {
+            em.emitRate = std::max(Config::MinEmitRate, em.emitRate - 50.f);
+        } else if (code == KeyRight) {
+            em.speed = std::min(Config::MaxSpeed, em.speed + 20.f);
+        } else if (code == KeyLeft) {
+            em.speed = std::max(Config::MinSpeed, em.speed - 20.f);
+        } else if (code == KeySpace) {
+            em.position = mouseWorld(window);
+        }
+    };
+
     while (window.isOpen()) {
+#if NEON_SFML3
+        while (const std::optional event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                closeRequested = true;
+            }
+            if (event->is<sf::Event::FocusLost>()) {
+                mouseAttract = false;
+                mouseRepel = false;
+            }
+            if (const auto* resized = event->getIf<sf::Event::Resized>()) {
+                applyResize(resized->size.x, resized->size.y);
+            }
+            if (const auto* keyPressed = event->getIf<sf::Event::KeyPressed>()) {
+                handleKey(keyPressed->code);
+            }
+            if (const auto* pressed = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (pressed->button == MouseLeft)  mouseAttract = true;
+                if (pressed->button == MouseRight) mouseRepel = true;
+            }
+            if (const auto* released = event->getIf<sf::Event::MouseButtonReleased>()) {
+                if (released->button == MouseLeft)  mouseAttract = false;
+                if (released->button == MouseRight) mouseRepel = false;
+            }
+        }
+#else
         sf::Event event;
         while (window.pollEvent(event)) {
             if (event.type == sf::Event::Closed) {
-                window.close();
+                closeRequested = true;
             }
-
             if (event.type == sf::Event::LostFocus) {
                 mouseAttract = false;
                 mouseRepel = false;
             }
-
             if (event.type == sf::Event::Resized) {
                 applyResize(event.size.width, event.size.height);
             }
-
             if (event.type == sf::Event::KeyPressed) {
-                Emitter& em = particles.getEmitter();
-
-                switch (event.key.code) {
-                case sf::Keyboard::Escape:
-                    window.close();
-                    break;
-                case sf::Keyboard::H:
-                    hud.visible = !hud.visible;
-                    break;
-                case sf::Keyboard::P:
-                    paused = !paused;
-                    break;
-                case sf::Keyboard::R:
-                    particles.clear();
-                    if (offscreenOk) {
-                        sceneRT.clear(sf::Color::Black);
-                        sceneRT.display();
-                    }
-                    break;
-                case sf::Keyboard::B:
-                    bloomEnabled = !bloomEnabled;
-                    break;
-                case sf::Keyboard::T:
-                    trailsEnabled = !trailsEnabled;
-                    if (!trailsEnabled && offscreenOk) {
-                        sceneRT.clear(sf::Color::Black);
-                        sceneRT.display();
-                    }
-                    break;
-                case sf::Keyboard::F12: {
-                    const std::string path = "neon-screenshot-" + std::to_string(screenshotIndex++) + ".png";
-                    if (saveScreenshot(window, path)) {
-                        std::cout << "Saved " << path << "\n";
-                    } else {
-                        std::cerr << "Failed to save " << path << "\n";
-                    }
-                    break;
-                }
-
-                case sf::Keyboard::Num1: em.type = EmitterType::Point;  break;
-                case sf::Keyboard::Num2: em.type = EmitterType::Ring;   break;
-                case sf::Keyboard::Num3: em.type = EmitterType::Line;   break;
-                case sf::Keyboard::Num4: em.type = EmitterType::Burst;  break;
-                case sf::Keyboard::Num5: em.type = EmitterType::Vortex; break;
-
-                case sf::Keyboard::Q:
-                    em.palette = static_cast<ColorPalette>(
-                        (static_cast<int>(em.palette) + static_cast<int>(ColorPalette::COUNT) - 1)
-                        % static_cast<int>(ColorPalette::COUNT));
-                    break;
-                case sf::Keyboard::W:
-                    em.palette = static_cast<ColorPalette>(
-                        (static_cast<int>(em.palette) + 1) % static_cast<int>(ColorPalette::COUNT));
-                    break;
-
-                case sf::Keyboard::A:
-                    em.physics = static_cast<PhysicsMode>(
-                        (static_cast<int>(em.physics) + static_cast<int>(PhysicsMode::COUNT) - 1)
-                        % static_cast<int>(PhysicsMode::COUNT));
-                    break;
-                case sf::Keyboard::S:
-                    em.physics = static_cast<PhysicsMode>(
-                        (static_cast<int>(em.physics) + 1) % static_cast<int>(PhysicsMode::COUNT));
-                    break;
-
-                case sf::Keyboard::Up:
-                    em.emitRate = std::min(Config::MaxEmitRate, em.emitRate + 50.f);
-                    break;
-                case sf::Keyboard::Down:
-                    em.emitRate = std::max(Config::MinEmitRate, em.emitRate - 50.f);
-                    break;
-                case sf::Keyboard::Right:
-                    em.speed = std::min(Config::MaxSpeed, em.speed + 20.f);
-                    break;
-                case sf::Keyboard::Left:
-                    em.speed = std::max(Config::MinSpeed, em.speed - 20.f);
-                    break;
-
-                case sf::Keyboard::Space: {
-                    em.position = mouseWorld(window);
-                    break;
-                }
-
-                default:
-                    break;
-                }
+                handleKey(event.key.code);
             }
-
             if (event.type == sf::Event::MouseButtonPressed) {
-                if (event.mouseButton.button == sf::Mouse::Left)  mouseAttract = true;
-                if (event.mouseButton.button == sf::Mouse::Right) mouseRepel = true;
+                if (event.mouseButton.button == MouseLeft)  mouseAttract = true;
+                if (event.mouseButton.button == MouseRight) mouseRepel = true;
             }
             if (event.type == sf::Event::MouseButtonReleased) {
-                if (event.mouseButton.button == sf::Mouse::Left)  mouseAttract = false;
-                if (event.mouseButton.button == sf::Mouse::Right) mouseRepel = false;
+                if (event.mouseButton.button == MouseLeft)  mouseAttract = false;
+                if (event.mouseButton.button == MouseRight) mouseRepel = false;
             }
         }
+#endif
 
         float dt = clock.restart().asSeconds();
         dt = std::min(dt, Config::MaxDeltaSeconds);
@@ -344,7 +347,7 @@ int main(int argc, char** argv) {
 
         if (offscreenOk) {
             if (trailsEnabled) {
-                sceneRT.draw(trailClear, sf::BlendAlpha);
+                sceneRT.draw(trailClear, BlendAlpha);
             } else {
                 sceneRT.clear(sf::Color::Black);
             }
@@ -359,18 +362,18 @@ int main(int argc, char** argv) {
             if (bloomEnabled) {
                 bloomRT.clear(sf::Color::Black);
                 sf::Sprite sceneSprite(sceneRT.getTexture());
-                sceneSprite.setScale(
+                setSpriteScale(sceneSprite,
                     static_cast<float>(bloomRT.getSize().x) / static_cast<float>(width),
                     static_cast<float>(bloomRT.getSize().y) / static_cast<float>(height));
-                bloomRT.draw(sceneSprite, sf::BlendAdd);
+                bloomRT.draw(sceneSprite, BlendAdd);
                 bloomRT.display();
 
                 sf::Sprite bloomSprite(bloomRT.getTexture());
-                bloomSprite.setScale(
+                setSpriteScale(bloomSprite,
                     static_cast<float>(width) / static_cast<float>(bloomRT.getSize().x),
                     static_cast<float>(height) / static_cast<float>(bloomRT.getSize().y));
                 bloomSprite.setColor(sf::Color(255, 255, 255, 120));
-                window.draw(bloomSprite, sf::BlendAdd);
+                window.draw(bloomSprite, BlendAdd);
             }
         } else {
             window.clear(sf::Color::Black);
@@ -379,28 +382,30 @@ int main(int argc, char** argv) {
 
         hud.draw(window, particles.getEmitter(), particles.getActiveCount(),
                  particles.getCapacity(), fps, mouseAttract, mouseRepel,
-                 paused, bloomEnabled, trailsEnabled);
+                 paused, bloomEnabled, trailsEnabled, width, height);
 
         window.display();
         ++renderedFrames;
 
         const bool finishedFrames = opt.frames > 0 && renderedFrames >= opt.frames;
-        if (finishedFrames) {
-            if (!opt.screenshotPath.empty()) {
+        if (closeRequested || finishedFrames) {
+            if (!opt.screenshotPath.empty() && !screenshotSaved) {
                 if (!saveScreenshot(window, opt.screenshotPath)) {
                     std::cerr << "Failed to save screenshot to " << opt.screenshotPath << "\n";
-                    return 1;
+                    screenshotFailed = true;
+                } else {
+                    screenshotSaved = true;
                 }
-                screenshotSaved = true;
             }
             window.close();
         }
     }
 
     if (!opt.screenshotPath.empty() && !screenshotSaved) {
-        std::cerr << "Screenshot was not saved because the window closed early\n";
+        std::cerr << "Screenshot was not saved\n";
         return 1;
     }
+    if (screenshotFailed) return 1;
 
     return 0;
 }

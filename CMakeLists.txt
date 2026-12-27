@@ -7,11 +7,20 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(NEON_BUILD_TESTS "Build unit tests" ON)
 
-# SFML 2.x is required. SFML 3 is not API-compatible with this project.
-find_package(SFML 2.5 COMPONENTS graphics window system REQUIRED)
+# Prefer SFML 3 when present (current Ubuntu and vcpkg), otherwise SFML 2.5+.
+find_package(SFML 3 COMPONENTS Graphics Window System QUIET)
+if(SFML_FOUND)
+    set(NEON_SFML_LIBS SFML::Graphics SFML::Window SFML::System)
+    message(STATUS "Using SFML ${SFML_VERSION}")
+else()
+    find_package(SFML 2.5 COMPONENTS graphics window system REQUIRED)
+    set(NEON_SFML_LIBS sfml-graphics sfml-window sfml-system)
+    message(STATUS "Using SFML 2")
+endif()
 
 set(NEON_ENGINE_SOURCES
     src/Random.cpp
+    src/CliParse.cpp
     src/Emitter.cpp
     src/ParticleSystem.cpp
     src/HUD.cpp
@@ -19,11 +28,7 @@ set(NEON_ENGINE_SOURCES
 
 add_library(neon_engine STATIC ${NEON_ENGINE_SOURCES})
 target_include_directories(neon_engine PUBLIC include)
-target_link_libraries(neon_engine PUBLIC
-    sfml-graphics
-    sfml-window
-    sfml-system
-)
+target_link_libraries(neon_engine PUBLIC ${NEON_SFML_LIBS})
 
 if(MSVC)
     target_compile_options(neon_engine PRIVATE /W4 /permissive-)
@@ -57,6 +62,7 @@ if(NEON_BUILD_TESTS)
     add_executable(neon_tests
         tests/test_main.cpp
         tests/test_math.cpp
+        tests/test_cli.cpp
         tests/test_particle.cpp
         tests/test_emitter.cpp
         tests/test_system.cpp
@@ -71,6 +77,10 @@ if(NEON_BUILD_TESTS)
 
     add_test(NAME unit COMMAND neon_tests)
     add_test(NAME help COMMAND ${PROJECT_NAME} --help)
+    add_test(NAME reject_negative_width COMMAND ${PROJECT_NAME} --width -1)
+    set_tests_properties(reject_negative_width PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME reject_overflow_seed COMMAND ${PROJECT_NAME} --seed 999999999999999999999)
+    set_tests_properties(reject_overflow_seed PROPERTIES WILL_FAIL TRUE)
 
     find_program(XVFB_RUN_EXECUTABLE xvfb-run)
     set(SMOKE_SCREENSHOT "${CMAKE_BINARY_DIR}/smoke.png")

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SfmlCompat.h"
+
 #include <SFML/Graphics/Color.hpp>
 #include <SFML/System/Vector2.hpp>
 #include <algorithm>
@@ -39,9 +41,9 @@ inline sf::Color hsvToRgb(float h, float s, float v, float a = 1.f) {
     else                { r = c; b = x; }
 
     return sf::Color(
-        static_cast<sf::Uint8>(std::lround((r + m) * 255.f)),
-        static_cast<sf::Uint8>(std::lround((g + m) * 255.f)),
-        static_cast<sf::Uint8>(std::lround((b + m) * 255.f)),
-        static_cast<sf::Uint8>(std::lround(a * 255.f))
+        static_cast<ColorChannel>(std::lround((r + m) * 255.f)),
+        static_cast<ColorChannel>(std::lround((g + m) * 255.f)),
+        static_cast<ColorChannel>(std::lround((b + m) * 255.f)),
+        static_cast<ColorChannel>(std::lround(a * 255.f))
     );
 }

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "Emitter.h"
+#include "SfmlCompat.h"
 
 #include <SFML/Graphics.hpp>
+#include <optional>
 #include <string>
 
 class HUD {
@@ -15,10 +17,10 @@ public:
     void draw(sf::RenderTarget& target, const Emitter& emitter,
               std::size_t particleCount, std::size_t capacity, float fps,
               bool attracting, bool repelling, bool paused, bool bloom,
-              bool trails) const;
+              bool trails, unsigned int windowW, unsigned int windowH) const;
 
 private:
     sf::Font m_font;
-    sf::Text m_text;
+    std::optional<sf::Text> m_text;
     bool m_fontLoaded = false;
 };

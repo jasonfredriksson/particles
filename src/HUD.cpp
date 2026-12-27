@@ -1,11 +1,12 @@
 #include "HUD.h"
 
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 
 bool HUD::init(const std::string& fontPath) {
     m_fontLoaded = false;
-    if (!fontPath.empty() && m_font.loadFromFile(fontPath)) {
+    if (!fontPath.empty() && openFont(m_font, fontPath)) {
         m_fontLoaded = true;
     } else {
         const char* fallbacks[] = {
@@ -21,7 +22,7 @@ bool HUD::init(const std::string& fontPath) {
             "/Library/Fonts/Arial.ttf"
         };
         for (const char* fb : fallbacks) {
-            if (m_font.loadFromFile(fb)) {
+            if (openFont(m_font, fb)) {
                 m_fontLoaded = true;
                 break;
             }
@@ -30,21 +31,39 @@ bool HUD::init(const std::string& fontPath) {
 
     if (!m_fontLoaded) return false;
 
-    m_text.setFont(m_font);
-    m_text.setCharacterSize(14);
-    m_text.setFillColor(sf::Color(200, 220, 255, 220));
+#if NEON_SFML3
+    m_text.emplace(m_font);
+#else
+    m_text.emplace();
+    m_text->setFont(m_font);
+#endif
+    m_text->setCharacterSize(14);
+    m_text->setFillColor(sf::Color(200, 220, 255, 220));
     return true;
 }
 
 void HUD::draw(sf::RenderTarget& target, const Emitter& emitter,
                std::size_t particleCount, std::size_t capacity, float fps,
                bool attracting, bool repelling, bool paused, bool bloom,
-               bool trails) const
+               bool trails, unsigned int windowW, unsigned int windowH) const
 {
-    if (!visible || !m_fontLoaded) return;
+    if (!visible || !m_fontLoaded || !m_text) return;
 
-    sf::RectangleShape panel(sf::Vector2f(328.f, 438.f));
-    panel.setPosition(10.f, 10.f);
+    constexpr float panelW = 328.f;
+    constexpr float panelH = 438.f;
+    constexpr float margin = 10.f;
+    float scale = 1.f;
+    if (windowW > 0 && panelW + margin * 2.f > static_cast<float>(windowW)) {
+        scale = std::min(scale, (static_cast<float>(windowW) - margin * 2.f) / panelW);
+    }
+    if (windowH > 0 && panelH + margin * 2.f > static_cast<float>(windowH)) {
+        scale = std::min(scale, (static_cast<float>(windowH) - margin * 2.f) / panelH);
+    }
+    scale = std::max(0.4f, scale);
+
+    sf::RectangleShape panel(sf::Vector2f(panelW, panelH));
+    setDrawablePosition(panel, margin, margin);
+    setDrawableScale(panel, scale, scale);
     panel.setFillColor(sf::Color(0, 0, 0, 150));
     panel.setOutlineColor(sf::Color(80, 120, 200, 120));
     panel.setOutlineThickness(1.f);
@@ -84,8 +103,9 @@ void HUD::draw(sf::RenderTarget& target, const Emitter& emitter,
     ss << "  [H]      Toggle HUD\n";
     ss << "  [Esc]    Quit";
 
-    sf::Text txt = m_text;
+    sf::Text txt = *m_text;
     txt.setString(ss.str());
-    txt.setPosition(10.f, 12.f);
+    setDrawablePosition(txt, margin, margin + 2.f);
+    setDrawableScale(txt, scale, scale);
     target.draw(txt);
 }

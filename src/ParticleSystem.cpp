@@ -1,6 +1,7 @@
 #include "ParticleSystem.h"
 
 #include "MathUtils.h"
+#include "SfmlCompat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,7 @@ ParticleSystem::ParticleSystem(unsigned int windowW, unsigned int windowH)
     for (std::size_t i = MAX_PARTICLES; i-- > 0;) {
         m_free.push_back(i);
     }
-    m_vertices.setPrimitiveType(sf::Quads);
+    m_vertices.setPrimitiveType(PrimitiveTriangles);
 }
 
 void ParticleSystem::setBounds(unsigned int windowW, unsigned int windowH) {
@@ -124,37 +125,44 @@ void ParticleSystem::draw(sf::RenderTarget& target) {
     ensureGlowTexture();
     sf::RenderStates states;
     states.texture = m_glowReady ? &m_glowTexture : nullptr;
-    states.blendMode = sf::BlendAdd;
+    states.blendMode = BlendAdd;
     target.draw(m_vertices, states);
 }
 
 void ParticleSystem::updateVertices() {
-    m_vertices.resize(m_live.size() * 4);
+    // Two triangles per particle. SFML 3 removed Quads, and triangles work on SFML 2 as well.
+    m_vertices.resize(m_live.size() * 6);
     const float ts = m_glowReady ? static_cast<float>(m_glowTexture.getSize().x) : 64.f;
 
     for (std::size_t i = 0; i < m_live.size(); ++i) {
         const Particle& p = m_particles[m_live[i]];
-        const std::size_t vi = i * 4;
+        const std::size_t vi = i * 6;
         const float r = p.getRadius();
         sf::Color col = p.getColor();
 
         const float spd = length(p.velocity);
         const float boost = clamp(spd / 300.f, 0.f, 1.f);
-        col.r = static_cast<sf::Uint8>(std::min(255.f, col.r + boost * 80.f));
-        col.g = static_cast<sf::Uint8>(std::min(255.f, col.g + boost * 80.f));
-        col.b = static_cast<sf::Uint8>(std::min(255.f, col.b + boost * 80.f));
+        col.r = static_cast<ColorChannel>(std::min(255.f, col.r + boost * 80.f));
+        col.g = static_cast<ColorChannel>(std::min(255.f, col.g + boost * 80.f));
+        col.b = static_cast<ColorChannel>(std::min(255.f, col.b + boost * 80.f));
 
-        m_vertices[vi + 0].position = p.position + sf::Vector2f(-r, -r);
-        m_vertices[vi + 1].position = p.position + sf::Vector2f( r, -r);
-        m_vertices[vi + 2].position = p.position + sf::Vector2f( r,  r);
-        m_vertices[vi + 3].position = p.position + sf::Vector2f(-r,  r);
+        const sf::Vector2f p0 = p.position + sf::Vector2f(-r, -r);
+        const sf::Vector2f p1 = p.position + sf::Vector2f( r, -r);
+        const sf::Vector2f p2 = p.position + sf::Vector2f( r,  r);
+        const sf::Vector2f p3 = p.position + sf::Vector2f(-r,  r);
+        const sf::Vector2f t0(0.f, 0.f);
+        const sf::Vector2f t1(ts,  0.f);
+        const sf::Vector2f t2(ts,  ts);
+        const sf::Vector2f t3(0.f, ts);
 
-        m_vertices[vi + 0].texCoords = sf::Vector2f(0.f, 0.f);
-        m_vertices[vi + 1].texCoords = sf::Vector2f(ts,  0.f);
-        m_vertices[vi + 2].texCoords = sf::Vector2f(ts,  ts);
-        m_vertices[vi + 3].texCoords = sf::Vector2f(0.f, ts);
+        m_vertices[vi + 0].position = p0; m_vertices[vi + 0].texCoords = t0;
+        m_vertices[vi + 1].position = p1; m_vertices[vi + 1].texCoords = t1;
+        m_vertices[vi + 2].position = p2; m_vertices[vi + 2].texCoords = t2;
+        m_vertices[vi + 3].position = p0; m_vertices[vi + 3].texCoords = t0;
+        m_vertices[vi + 4].position = p2; m_vertices[vi + 4].texCoords = t2;
+        m_vertices[vi + 5].position = p3; m_vertices[vi + 5].texCoords = t3;
 
-        for (int j = 0; j < 4; ++j) {
+        for (int j = 0; j < 6; ++j) {
             m_vertices[vi + j].color = col;
         }
     }
@@ -168,7 +176,7 @@ void ParticleSystem::ensureGlowTexture() {
 
 void ParticleSystem::createGlowTexture(unsigned int size) {
     sf::Image img;
-    img.create(size, size, sf::Color::Transparent);
+    resizeImage(img, size, size, sf::Color::Transparent);
     const float center = size / 2.f;
     for (unsigned int y = 0; y < size; ++y) {
         for (unsigned int x = 0; x < size; ++x) {
@@ -178,9 +186,9 @@ void ParticleSystem::createGlowTexture(unsigned int size) {
             if (dist > 1.f) dist = 1.f;
             const float alpha = std::exp(-dist * dist * 3.f);
             const float brightness = std::exp(-dist * dist * 6.f);
-            const auto a = static_cast<sf::Uint8>(alpha * 255.f);
-            const auto b = static_cast<sf::Uint8>(brightness * 200.f + 55.f);
-            img.setPixel(x, y, sf::Color(b, b, b, a));
+            const auto a = static_cast<ColorChannel>(alpha * 255.f);
+            const auto b = static_cast<ColorChannel>(brightness * 200.f + 55.f);
+            setImagePixel(img, x, y, sf::Color(b, b, b, a));
         }
     }
     m_glowReady = m_glowTexture.loadFromImage(img);
