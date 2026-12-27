@@ -1,0 +1,14 @@
+{
+  "name": "neon-particle-engine",
+  "version-string": "1.1.0",
+  "builtin-baseline": "42b4d1e6837c17c1208345c539dc3589fa184084",
+  "dependencies": [
+    "sfml"
+  ],
+  "overrides": [
+    {
+      "name": "sfml",
+      "version": "2.6.2"
+    }
+  ]
+}
