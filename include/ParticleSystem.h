@@ -5,6 +5,7 @@
 
 #include <SFML/Graphics.hpp>
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 class ParticleSystem {
@@ -36,7 +37,8 @@ private:
     std::vector<std::size_t>  m_live;
     std::vector<std::size_t>  m_free;
     sf::VertexArray           m_vertices;
-    sf::Texture               m_glowTexture;
+    // Created on first draw. sf::Texture needs an OpenGL context / display.
+    std::unique_ptr<sf::Texture> m_glowTexture;
     bool                      m_glowReady = false;
     Emitter                   m_emitter;
 

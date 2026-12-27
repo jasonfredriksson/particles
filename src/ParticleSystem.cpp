@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 ParticleSystem::ParticleSystem(unsigned int windowW, unsigned int windowH)
     : m_windowW(windowW), m_windowH(windowH)
@@ -124,7 +125,7 @@ void ParticleSystem::update(float dt) {
 void ParticleSystem::draw(sf::RenderTarget& target) {
     ensureGlowTexture();
     sf::RenderStates states;
-    states.texture = m_glowReady ? &m_glowTexture : nullptr;
+    states.texture = m_glowReady ? m_glowTexture.get() : nullptr;
     states.blendMode = BlendAdd;
     target.draw(m_vertices, states);
 }
@@ -132,7 +133,9 @@ void ParticleSystem::draw(sf::RenderTarget& target) {
 void ParticleSystem::updateVertices() {
     // Two triangles per particle. SFML 3 removed Quads, and triangles work on SFML 2 as well.
     m_vertices.resize(m_live.size() * 6);
-    const float ts = m_glowReady ? static_cast<float>(m_glowTexture.getSize().x) : 64.f;
+    const float ts = (m_glowReady && m_glowTexture)
+        ? static_cast<float>(m_glowTexture->getSize().x)
+        : 64.f;
 
     for (std::size_t i = 0; i < m_live.size(); ++i) {
         const Particle& p = m_particles[m_live[i]];
@@ -191,10 +194,13 @@ void ParticleSystem::createGlowTexture(unsigned int size) {
             setImagePixel(img, x, y, sf::Color(b, b, b, a));
         }
     }
-    m_glowReady = m_glowTexture.loadFromImage(img);
+    m_glowTexture = std::make_unique<sf::Texture>();
+    m_glowReady = m_glowTexture->loadFromImage(img);
     if (m_glowReady) {
-        m_glowTexture.setSmooth(true);
+        m_glowTexture->setSmooth(true);
         // Texture size is now known; refresh UVs on the next vertex update.
         updateVertices();
+    } else {
+        m_glowTexture.reset();
     }
 }
