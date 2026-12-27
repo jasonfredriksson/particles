@@ -1,160 +1,334 @@
-// ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║                     NEON PARTICLE ENGINE — C++ / SFML                       ║
-// ║  A glowing plasma particle visualizer with multiple emitters, palettes,     ║
-// ║  physics modes, mouse interaction and additive-blend glow rendering.        ║
-// ╚══════════════════════════════════════════════════════════════════════════════╝
+#include "AppConfig.h"
+#include "CliParse.h"
+#include "HUD.h"
+#include "MathUtils.h"
+#include "ParticleSystem.h"
+#include "Random.h"
+#include "SfmlCompat.h"
 
 #include <SFML/Graphics.hpp>
+
+#include <algorithm>
+#include <cstring>
 #include <iostream>
-#include <cmath>
+#include <optional>
+#include <string>
 
-#include "ParticleSystem.h"
-#include "HUD.h"
+namespace {
 
-// ─── Config ────────────────────────────────────────────────────────────────────
-static const unsigned int WINDOW_W = 1280;
-static const unsigned int WINDOW_H = 720;
-static const std::string  TITLE    = "Neon Particle Engine";
+struct Options {
+    unsigned int width  = Config::DefaultWindowWidth;
+    unsigned int height = Config::DefaultWindowHeight;
+    int frames = -1;                 // <0 means run until the user quits
+    std::optional<unsigned int> seed;
+    std::string screenshotPath;
+    bool showHelp = false;
+    bool hideHud = false;
+};
 
-int main() {
-    // ── Window setup ───────────────────────────────────────────────────────────
+void printHelp(const char* argv0) {
+    std::cout
+        << "Neon Particle Engine\n\n"
+        << "Usage: " << argv0 << " [options]\n\n"
+        << "  --help                 Show this help text\n"
+        << "  --width N              Window width (default 1280)\n"
+        << "  --height N             Window height (default 720)\n"
+        << "  --seed N               Seed the particle RNG\n"
+        << "  --frames N             Render N frames, then exit\n"
+        << "  --screenshot PATH      Save a PNG of the last rendered frame on exit\n"
+        << "  --no-hud               Start with the HUD hidden\n";
+}
+
+bool parseArgs(int argc, char** argv, Options& opt) {
+    for (int i = 1; i < argc; ++i) {
+        const char* arg = argv[i];
+        auto needValue = [&](const char* name) -> const char* {
+            if (i + 1 >= argc) {
+                std::cerr << "Missing value for " << name << "\n";
+                return nullptr;
+            }
+            return argv[++i];
+        };
+
+        if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
+            opt.showHelp = true;
+        } else if (std::strcmp(arg, "--no-hud") == 0) {
+            opt.hideHud = true;
+        } else if (std::strcmp(arg, "--width") == 0) {
+            const char* v = needValue("--width");
+            if (!v || !parseUnsigned(v, opt.width) || opt.width < Config::MinWindowWidth) {
+                std::cerr << "Invalid --width\n";
+                return false;
+            }
+        } else if (std::strcmp(arg, "--height") == 0) {
+            const char* v = needValue("--height");
+            if (!v || !parseUnsigned(v, opt.height) || opt.height < Config::MinWindowHeight) {
+                std::cerr << "Invalid --height\n";
+                return false;
+            }
+        } else if (std::strcmp(arg, "--seed") == 0) {
+            const char* v = needValue("--seed");
+            unsigned int seed = 0;
+            if (!v || !parseUnsigned(v, seed)) {
+                std::cerr << "Invalid --seed\n";
+                return false;
+            }
+            opt.seed = seed;
+        } else if (std::strcmp(arg, "--frames") == 0) {
+            const char* v = needValue("--frames");
+            unsigned int frames = 0;
+            if (!v || !parseUnsigned(v, frames) || frames == 0) {
+                std::cerr << "Invalid --frames\n";
+                return false;
+            }
+            opt.frames = static_cast<int>(frames);
+        } else if (std::strcmp(arg, "--screenshot") == 0) {
+            const char* v = needValue("--screenshot");
+            if (!v) return false;
+            opt.screenshotPath = v;
+        } else {
+            std::cerr << "Unknown argument: " << arg << "\n";
+            printHelp(argv[0]);
+            return false;
+        }
+    }
+    return true;
+}
+
+sf::Vector2f mouseWorld(const sf::RenderWindow& window) {
+    const sf::Vector2i pixel = sf::Mouse::getPosition(window);
+    return window.mapPixelToCoords(pixel);
+}
+
+bool recreateTargets(sf::RenderTexture& sceneRT, sf::RenderTexture& bloomRT,
+                     unsigned int width, unsigned int height) {
+    if (!resizeRenderTexture(sceneRT, width, height)) return false;
+    if (!resizeRenderTexture(bloomRT, std::max(1u, width / 4), std::max(1u, height / 4))) return false;
+    sceneRT.clear(sf::Color::Black);
+    sceneRT.display();
+    bloomRT.clear(sf::Color::Black);
+    bloomRT.display();
+    return true;
+}
+
+bool saveScreenshot(const sf::RenderWindow& window, const std::string& path) {
+    sf::Texture texture;
+    if (!resizeTexture(texture, window.getSize().x, window.getSize().y)) return false;
+    texture.update(window);
+    return texture.copyToImage().saveToFile(path);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    Options opt;
+    if (!parseArgs(argc, argv, opt)) return 1;
+    if (opt.showHelp) {
+        printHelp(argv[0]);
+        return 0;
+    }
+
+    if (opt.seed) seedRng(*opt.seed);
+    else seedRngFromDevice();
+
     sf::ContextSettings settings;
-    settings.antialiasingLevel = 4;
-    sf::RenderWindow window(sf::VideoMode(WINDOW_W, WINDOW_H), TITLE,
-                            sf::Style::Close | sf::Style::Titlebar, settings);
-    window.setFramerateLimit(120);
+    setAntiAliasing(settings, 4);
 
-    // ── Post-processing: render to texture for bloom effect ────────────────────
+    const auto style = sf::Style::Close | sf::Style::Titlebar | sf::Style::Resize;
+#if NEON_SFML3
+    sf::RenderWindow window(makeVideoMode(opt.width, opt.height), "Neon Particle Engine",
+                            style, sf::State::Windowed, settings);
+#else
+    sf::RenderWindow window(makeVideoMode(opt.width, opt.height), "Neon Particle Engine",
+                            style, settings);
+#endif
+    if (!window.isOpen()) {
+        std::cerr << "Failed to create the application window\n";
+        return 1;
+    }
+    window.setFramerateLimit(opt.frames > 0 ? 0 : 120);
+    window.setKeyRepeatEnabled(false);
+
+    unsigned int width = window.getSize().x;
+    unsigned int height = window.getSize().y;
+
     sf::RenderTexture sceneRT;
-    sceneRT.create(WINDOW_W, WINDOW_H);
-
     sf::RenderTexture bloomRT;
-    bloomRT.create(WINDOW_W / 4, WINDOW_H / 4); // downscaled for blur
+    bool offscreenOk = recreateTargets(sceneRT, bloomRT, width, height);
+    if (!offscreenOk) {
+        std::cerr << "Warning: off-screen buffers unavailable; drawing directly to the window\n";
+    }
 
-    // ── Particle system ────────────────────────────────────────────────────────
-    ParticleSystem particles(WINDOW_W, WINDOW_H);
+    ParticleSystem particles(width, height);
 
     Emitter emitter;
-    emitter.position = sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f);
+    emitter.position = sf::Vector2f(width / 2.f, height / 2.f);
     emitter.type     = EmitterType::Vortex;
     emitter.palette  = ColorPalette::NeonCyan;
     emitter.physics  = PhysicsMode::Swirl;
-    emitter.emitRate = 300.f;
-    emitter.speed    = 180.f;
+    emitter.emitRate = Config::DefaultEmitRate;
+    emitter.speed    = Config::DefaultSpeed;
     particles.setEmitter(emitter);
 
-    // ── HUD ────────────────────────────────────────────────────────────────────
     HUD hud;
-    if (!hud.init("")) {
+    hud.visible = !opt.hideHud;
+    if (!hud.init()) {
         std::cerr << "Warning: Could not load any font for HUD\n";
     }
 
-    // ── Trail effect: semi-transparent clear ───────────────────────────────────
-    sf::RectangleShape trailClear(sf::Vector2f(WINDOW_W, WINDOW_H));
-    trailClear.setFillColor(sf::Color(0, 0, 0, 25)); // very faint clear = trails
+    sf::RectangleShape trailClear(sf::Vector2f(static_cast<float>(width), static_cast<float>(height)));
+    trailClear.setFillColor(sf::Color(0, 0, 0, 25));
 
-    // ── Main loop ──────────────────────────────────────────────────────────────
     sf::Clock clock;
     float fps = 0.f;
     float fpsTimer = 0.f;
-    int   frameCount = 0;
-    bool  mouseAttract = false;
-    bool  mouseRepel   = false;
+    int frameCount = 0;
+    int renderedFrames = 0;
+    bool mouseAttract = false;
+    bool mouseRepel = false;
+    bool paused = false;
+    bool bloomEnabled = true;
+    bool trailsEnabled = true;
+    int screenshotIndex = 1;
+    bool screenshotSaved = false;
+    bool screenshotFailed = false;
+    bool closeRequested = false;
+
+    auto applyResize = [&](unsigned int newW, unsigned int newH) {
+        width = std::max(Config::MinWindowWidth, newW);
+        height = std::max(Config::MinWindowHeight, newH);
+        if (width != newW || height != newH) {
+            window.setSize(sf::Vector2u(width, height));
+        }
+        window.setView(sf::View(makeFloatRect(0.f, 0.f, static_cast<float>(width), static_cast<float>(height))));
+        particles.setBounds(width, height);
+        trailClear.setSize(sf::Vector2f(static_cast<float>(width), static_cast<float>(height)));
+        offscreenOk = recreateTargets(sceneRT, bloomRT, width, height);
+        particles.getEmitter().position.x = clamp(particles.getEmitter().position.x, 0.f, static_cast<float>(width));
+        particles.getEmitter().position.y = clamp(particles.getEmitter().position.y, 0.f, static_cast<float>(height));
+    };
+
+    auto handleKey = [&](KeyCode code) {
+        Emitter& em = particles.getEmitter();
+        if (code == KeyEscape) {
+            closeRequested = true;
+        } else if (code == KeyH) {
+            hud.visible = !hud.visible;
+        } else if (code == KeyP) {
+            paused = !paused;
+        } else if (code == KeyR) {
+            particles.clear();
+            if (offscreenOk) {
+                sceneRT.clear(sf::Color::Black);
+                sceneRT.display();
+            }
+        } else if (code == KeyB) {
+            bloomEnabled = !bloomEnabled;
+        } else if (code == KeyT) {
+            trailsEnabled = !trailsEnabled;
+            if (!trailsEnabled && offscreenOk) {
+                sceneRT.clear(sf::Color::Black);
+                sceneRT.display();
+            }
+        } else if (code == KeyF12) {
+            const std::string path = "neon-screenshot-" + std::to_string(screenshotIndex++) + ".png";
+            if (saveScreenshot(window, path)) {
+                std::cout << "Saved " << path << "\n";
+            } else {
+                std::cerr << "Failed to save " << path << "\n";
+            }
+        } else if (code == KeyNum1) {
+            em.type = EmitterType::Point;
+        } else if (code == KeyNum2) {
+            em.type = EmitterType::Ring;
+        } else if (code == KeyNum3) {
+            em.type = EmitterType::Line;
+        } else if (code == KeyNum4) {
+            em.type = EmitterType::Burst;
+        } else if (code == KeyNum5) {
+            em.type = EmitterType::Vortex;
+        } else if (code == KeyQ) {
+            em.palette = static_cast<ColorPalette>(
+                (static_cast<int>(em.palette) + static_cast<int>(ColorPalette::COUNT) - 1)
+                % static_cast<int>(ColorPalette::COUNT));
+        } else if (code == KeyW) {
+            em.palette = static_cast<ColorPalette>(
+                (static_cast<int>(em.palette) + 1) % static_cast<int>(ColorPalette::COUNT));
+        } else if (code == KeyA) {
+            em.physics = static_cast<PhysicsMode>(
+                (static_cast<int>(em.physics) + static_cast<int>(PhysicsMode::COUNT) - 1)
+                % static_cast<int>(PhysicsMode::COUNT));
+        } else if (code == KeyS) {
+            em.physics = static_cast<PhysicsMode>(
+                (static_cast<int>(em.physics) + 1) % static_cast<int>(PhysicsMode::COUNT));
+        } else if (code == KeyUp) {
+            em.emitRate = std::min(Config::MaxEmitRate, em.emitRate + 50.f);
+        } else if (code == KeyDown) {
+            em.emitRate = std::max(Config::MinEmitRate, em.emitRate - 50.f);
+        } else if (code == KeyRight) {
+            em.speed = std::min(Config::MaxSpeed, em.speed + 20.f);
+        } else if (code == KeyLeft) {
+            em.speed = std::max(Config::MinSpeed, em.speed - 20.f);
+        } else if (code == KeySpace) {
+            em.position = mouseWorld(window);
+        }
+    };
 
     while (window.isOpen()) {
-        // ── Events ─────────────────────────────────────────────────────────────
-        sf::Event event;
-        while (window.pollEvent(event)) {
-            if (event.type == sf::Event::Closed)
-                window.close();
-
-            if (event.type == sf::Event::KeyPressed) {
-                Emitter& em = particles.getEmitter();
-
-                switch (event.key.code) {
-                case sf::Keyboard::Escape:
-                    window.close();
-                    break;
-                case sf::Keyboard::H:
-                    hud.visible = !hud.visible;
-                    break;
-
-                // Emitter types: 1-5
-                case sf::Keyboard::Num1: em.type = EmitterType::Point;  break;
-                case sf::Keyboard::Num2: em.type = EmitterType::Ring;   break;
-                case sf::Keyboard::Num3: em.type = EmitterType::Line;   break;
-                case sf::Keyboard::Num4: em.type = EmitterType::Burst;  break;
-                case sf::Keyboard::Num5: em.type = EmitterType::Vortex; break;
-
-                // Palette cycling
-                case sf::Keyboard::Q:
-                    em.palette = static_cast<ColorPalette>(
-                        ((int)em.palette + (int)ColorPalette::COUNT - 1) % (int)ColorPalette::COUNT);
-                    break;
-                case sf::Keyboard::W:
-                    em.palette = static_cast<ColorPalette>(
-                        ((int)em.palette + 1) % (int)ColorPalette::COUNT);
-                    break;
-
-                // Physics mode cycling
-                case sf::Keyboard::A:
-                    em.physics = static_cast<PhysicsMode>(
-                        ((int)em.physics + (int)PhysicsMode::COUNT - 1) % (int)PhysicsMode::COUNT);
-                    break;
-                case sf::Keyboard::S:
-                    em.physics = static_cast<PhysicsMode>(
-                        ((int)em.physics + 1) % (int)PhysicsMode::COUNT);
-                    break;
-
-                // Emit rate
-                case sf::Keyboard::Up:
-                    em.emitRate = std::min(5000.f, em.emitRate + 50.f);
-                    break;
-                case sf::Keyboard::Down:
-                    em.emitRate = std::max(10.f, em.emitRate - 50.f);
-                    break;
-
-                // Speed
-                case sf::Keyboard::Right:
-                    em.speed = std::min(800.f, em.speed + 20.f);
-                    break;
-                case sf::Keyboard::Left:
-                    em.speed = std::max(20.f, em.speed - 20.f);
-                    break;
-
-                // Teleport emitter to mouse
-                case sf::Keyboard::Space: {
-                    sf::Vector2i mpos = sf::Mouse::getPosition(window);
-                    em.position = sf::Vector2f(static_cast<float>(mpos.x),
-                                               static_cast<float>(mpos.y));
-                    break;
-                }
-
-                default:
-                    break;
-                }
+#if NEON_SFML3
+        while (const std::optional event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                closeRequested = true;
             }
-
-            // Mouse buttons
-            if (event.type == sf::Event::MouseButtonPressed) {
-                if (event.mouseButton.button == sf::Mouse::Left)
-                    mouseAttract = true;
-                if (event.mouseButton.button == sf::Mouse::Right)
-                    mouseRepel = true;
+            if (event->is<sf::Event::FocusLost>()) {
+                mouseAttract = false;
+                mouseRepel = false;
             }
-            if (event.type == sf::Event::MouseButtonReleased) {
-                if (event.mouseButton.button == sf::Mouse::Left)
-                    mouseAttract = false;
-                if (event.mouseButton.button == sf::Mouse::Right)
-                    mouseRepel = false;
+            if (const auto* resized = event->getIf<sf::Event::Resized>()) {
+                applyResize(resized->size.x, resized->size.y);
+            }
+            if (const auto* keyPressed = event->getIf<sf::Event::KeyPressed>()) {
+                handleKey(keyPressed->code);
+            }
+            if (const auto* pressed = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (pressed->button == MouseLeft)  mouseAttract = true;
+                if (pressed->button == MouseRight) mouseRepel = true;
+            }
+            if (const auto* released = event->getIf<sf::Event::MouseButtonReleased>()) {
+                if (released->button == MouseLeft)  mouseAttract = false;
+                if (released->button == MouseRight) mouseRepel = false;
             }
         }
+#else
+        sf::Event event;
+        while (window.pollEvent(event)) {
+            if (event.type == sf::Event::Closed) {
+                closeRequested = true;
+            }
+            if (event.type == sf::Event::LostFocus) {
+                mouseAttract = false;
+                mouseRepel = false;
+            }
+            if (event.type == sf::Event::Resized) {
+                applyResize(event.size.width, event.size.height);
+            }
+            if (event.type == sf::Event::KeyPressed) {
+                handleKey(event.key.code);
+            }
+            if (event.type == sf::Event::MouseButtonPressed) {
+                if (event.mouseButton.button == MouseLeft)  mouseAttract = true;
+                if (event.mouseButton.button == MouseRight) mouseRepel = true;
+            }
+            if (event.type == sf::Event::MouseButtonReleased) {
+                if (event.mouseButton.button == MouseLeft)  mouseAttract = false;
+                if (event.mouseButton.button == MouseRight) mouseRepel = false;
+            }
+        }
+#endif
 
-        // ── Update ─────────────────────────────────────────────────────────────
         float dt = clock.restart().asSeconds();
-        dt = std::min(dt, 1.f / 30.f); // cap delta to avoid explosion
+        dt = std::min(dt, Config::MaxDeltaSeconds);
 
-        // FPS counter
         fpsTimer += dt;
         ++frameCount;
         if (fpsTimer >= 0.5f) {
@@ -163,55 +337,75 @@ int main() {
             frameCount = 0;
         }
 
-        // Mouse position
-        sf::Vector2i mpos = sf::Mouse::getPosition(window);
-        particles.setMousePos(sf::Vector2f(static_cast<float>(mpos.x),
-                                           static_cast<float>(mpos.y)));
+        particles.setMousePos(mouseWorld(window));
         particles.setMouseAttract(mouseAttract);
         particles.setMouseRepel(mouseRepel);
 
-        particles.update(dt);
+        if (!paused) {
+            particles.update(dt);
+        }
 
-        // ── Render to scene texture ────────────────────────────────────────────
-        // Draw trail overlay (darkens previous frame slightly → motion trails)
-        sceneRT.draw(trailClear, sf::BlendAlpha);
+        if (offscreenOk) {
+            if (trailsEnabled) {
+                sceneRT.draw(trailClear, BlendAlpha);
+            } else {
+                sceneRT.clear(sf::Color::Black);
+            }
 
-        // Draw particles with additive blending
-        particles.draw(sceneRT);
-        sceneRT.display();
+            particles.draw(sceneRT);
+            sceneRT.display();
 
-        // ── Bloom pass: downscale scene, draw additively ───────────────────────
-        bloomRT.clear(sf::Color::Black);
-        sf::Sprite sceneSprite(sceneRT.getTexture());
-        sceneSprite.setScale(
-            static_cast<float>(bloomRT.getSize().x) / WINDOW_W,
-            static_cast<float>(bloomRT.getSize().y) / WINDOW_H
-        );
-        bloomRT.draw(sceneSprite, sf::BlendAdd);
-        bloomRT.display();
+            window.clear(sf::Color::Black);
+            sf::Sprite finalScene(sceneRT.getTexture());
+            window.draw(finalScene);
 
-        // ── Composite to window ────────────────────────────────────────────────
-        window.clear(sf::Color::Black);
+            if (bloomEnabled) {
+                bloomRT.clear(sf::Color::Black);
+                sf::Sprite sceneSprite(sceneRT.getTexture());
+                setSpriteScale(sceneSprite,
+                    static_cast<float>(bloomRT.getSize().x) / static_cast<float>(width),
+                    static_cast<float>(bloomRT.getSize().y) / static_cast<float>(height));
+                bloomRT.draw(sceneSprite, BlendAdd);
+                bloomRT.display();
 
-        // Base scene
-        sf::Sprite finalScene(sceneRT.getTexture());
-        window.draw(finalScene);
+                sf::Sprite bloomSprite(bloomRT.getTexture());
+                setSpriteScale(bloomSprite,
+                    static_cast<float>(width) / static_cast<float>(bloomRT.getSize().x),
+                    static_cast<float>(height) / static_cast<float>(bloomRT.getSize().y));
+                bloomSprite.setColor(sf::Color(255, 255, 255, 120));
+                window.draw(bloomSprite, BlendAdd);
+            }
+        } else {
+            window.clear(sf::Color::Black);
+            particles.draw(window);
+        }
 
-        // Bloom overlay (upscaled, additive)
-        sf::Sprite bloomSprite(bloomRT.getTexture());
-        bloomSprite.setScale(
-            static_cast<float>(WINDOW_W)  / bloomRT.getSize().x,
-            static_cast<float>(WINDOW_H) / bloomRT.getSize().y
-        );
-        bloomSprite.setColor(sf::Color(255, 255, 255, 120)); // subtle bloom
-        window.draw(bloomSprite, sf::BlendAdd);
-
-        // HUD on top
         hud.draw(window, particles.getEmitter(), particles.getActiveCount(),
-                 fps, mouseAttract, mouseRepel);
+                 particles.getCapacity(), fps, mouseAttract, mouseRepel,
+                 paused, bloomEnabled, trailsEnabled, width, height);
 
         window.display();
+        ++renderedFrames;
+
+        const bool finishedFrames = opt.frames > 0 && renderedFrames >= opt.frames;
+        if (closeRequested || finishedFrames) {
+            if (!opt.screenshotPath.empty() && !screenshotSaved) {
+                if (!saveScreenshot(window, opt.screenshotPath)) {
+                    std::cerr << "Failed to save screenshot to " << opt.screenshotPath << "\n";
+                    screenshotFailed = true;
+                } else {
+                    screenshotSaved = true;
+                }
+            }
+            window.close();
+        }
     }
+
+    if (!opt.screenshotPath.empty() && !screenshotSaved) {
+        std::cerr << "Screenshot was not saved\n";
+        return 1;
+    }
+    if (screenshotFailed) return 1;
 
     return 0;
 }
