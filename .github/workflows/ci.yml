@@ -15,7 +15,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake libsfml-dev xvfb \
+            build-essential cmake libsfml-dev libxi-dev xvfb \
             libgl1-mesa-dri fonts-dejavu-core
 
       - name: Configure
