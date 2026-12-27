@@ -13,7 +13,7 @@ A glowing plasma particle visualizer built with C++ and SFML. Features multiple 
 ### Emitter Types (keys 1–5)
 | Key | Type    | Description |
 |-----|---------|-------------|
-| `1` | Point   | Particles spray from a single point in an upward cone |
+| `1` | Point   | Particles spray from a single point in all directions |
 | `2` | Ring    | Particles spawn around a ring and expand outward |
 | `3` | Line    | Particles rise from a horizontal line (like flames) |
 | `4` | Burst   | Periodic explosions of particles in all directions |
@@ -58,13 +58,13 @@ A glowing plasma particle visualizer built with C++ and SFML. Features multiple 
 | `H` | Toggle HUD overlay |
 | `Esc` | Quit |
 
-The window can be resized. Mouse forces follow the cursor in world space.
+The window can be resized. The HUD scales down to stay readable in smaller windows, and the app keeps a minimum size of 640×360. Mouse forces follow the cursor in world space.
 
 ## Requirements
 
 - C++17 compiler (GCC 8+, Clang 7+, MSVC 2019+)
 - CMake 3.21+
-- **SFML 2.5 or 2.6** (SFML 3 is not supported; the 2.x and 3.x APIs are incompatible)
+- SFML 2.5+ or SFML 3.x
 
 ## Build Instructions
 
@@ -81,6 +81,8 @@ ctest --test-dir build --output-on-failure
 ./build/NeonParticleEngine
 ```
 
+On current Ubuntu releases, `libsfml-dev` provides SFML 3. Older releases may still provide SFML 2.6. Both work.
+
 Headless smoke tests use `xvfb-run` when it is installed:
 
 ```bash
@@ -89,9 +91,8 @@ sudo apt install xvfb
 
 ### macOS
 
-Homebrew currently ships SFML 3 on many systems. Install an SFML 2.6 package, or build SFML 2.6 from source, then:
-
 ```bash
+brew install sfml cmake
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(sysctl -n hw.ncpu)"
 ./build/NeonParticleEngine
@@ -99,7 +100,7 @@ cmake --build build -j"$(sysctl -n hw.ncpu)"
 
 ### Windows (Visual Studio + vcpkg)
 
-This repository includes a `vcpkg.json` manifest that pins SFML 2.6.2, because a default `vcpkg install sfml` now provides SFML 3.
+This repository includes a `vcpkg.json` manifest. A current vcpkg install of `sfml` provides SFML 3.
 
 ```powershell
 # From a Visual Studio developer prompt, with vcpkg already bootstrapped:
@@ -121,17 +122,17 @@ NeonParticleEngine [options]
   --height N             Window height (default 720)
   --seed N               Seed the particle RNG
   --frames N             Render N frames, then exit
-  --screenshot PATH      Save a PNG of the last rendered frame
+  --screenshot PATH      Save a PNG of the last rendered frame on exit
   --no-hud               Start with the HUD hidden
 ```
 
-`--frames` and `--screenshot` are used by the automated smoke test.
+`--screenshot` writes the last rendered frame when the window closes, whether the app exits because `--frames` finished or because the user quit. `--frames` and `--screenshot` are also used by the automated smoke test.
 
 ## Tests
 
 This is a native desktop application, so the suite uses C++ unit tests plus a short rendered smoke run. Playwright is a browser automation tool and does not apply: there is no web UI to drive.
 
-- **Unit tests** cover color conversion, particle lifetime and drag, emitter spawning, and pool limits. They do not open a window.
+- **Unit tests** cover color conversion, CLI integer parsing, particle lifetime and drag, emitter spawning, and pool limits. They do not open a window.
 - **Smoke test** launches the real visualizer for a few dozen frames and writes a screenshot. On Linux CI this runs under Xvfb, a virtual display, because SFML still needs a window and OpenGL context.
 
 ```bash
@@ -148,17 +149,20 @@ GitHub Actions builds and runs the same tests on Linux and Windows.
 particles/
 ├── CMakeLists.txt
 ├── README.md
-├── vcpkg.json             # Pins SFML 2.6.2 for Windows/vcpkg builds
+├── vcpkg.json             # SFML dependency for Windows/vcpkg builds
 ├── include/
 │   ├── AppConfig.h        # Shared limits and defaults
+│   ├── CliParse.h         # Strict unsigned CLI parsing
 │   ├── MathUtils.h        # Vector, clamp, and HSV helpers
 │   ├── Random.h           # Seedable RNG
+│   ├── SfmlCompat.h       # SFML 2 / SFML 3 helpers
 │   ├── Particle.h         # Particle lifetime, color, and size
 │   ├── Emitter.h          # Emitter types, palettes, physics modes
 │   ├── ParticleSystem.h   # Pool management and glow rendering
 │   └── HUD.h              # On-screen controls overlay
 ├── src/
 │   ├── main.cpp           # Window, input, CLI, bloom compositing
+│   ├── CliParse.cpp
 │   ├── Emitter.cpp
 │   ├── ParticleSystem.cpp
 │   ├── HUD.cpp
