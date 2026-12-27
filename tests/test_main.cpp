@@ -4,6 +4,7 @@
 
 int main() {
     testMath();
+    testCli();
     testParticle();
     testEmitter();
     testSystem();

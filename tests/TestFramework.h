@@ -30,6 +30,7 @@ inline void checkNear(float actual, float expected, float eps,
     checkNear((actual), (expected), (eps), #actual " ~= " #expected, __FILE__, __LINE__)
 
 void testMath();
+void testCli();
 void testParticle();
 void testEmitter();
 void testSystem();
