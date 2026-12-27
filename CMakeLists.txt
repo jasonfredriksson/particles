@@ -76,6 +76,10 @@ if(NEON_BUILD_TESTS)
     endif()
 
     add_test(NAME unit COMMAND neon_tests)
+    add_test(NAME readme_docs
+        COMMAND ${CMAKE_COMMAND}
+                -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+                -P ${CMAKE_SOURCE_DIR}/cmake/check_readme_docs.cmake)
     add_test(NAME help COMMAND ${PROJECT_NAME} --help)
     add_test(NAME reject_negative_width COMMAND ${PROJECT_NAME} --width -1)
     set_tests_properties(reject_negative_width PROPERTIES WILL_FAIL TRUE)

@@ -134,6 +134,7 @@ This is a native desktop application, so the suite uses C++ unit tests plus a sh
 
 - **Unit tests** cover color conversion, CLI integer parsing, particle lifetime and drag, emitter spawning, and pool limits. They do not open a window or create an OpenGL texture, so they can run on a headless CI runner.
 - **Smoke test** launches the real visualizer for a few dozen frames and writes a screenshot. On Linux CI this runs under Xvfb, a virtual display, because SFML still needs a window and OpenGL context.
+- **README check** verifies that every image referenced by this file exists in the repository.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -149,6 +150,8 @@ GitHub Actions builds and runs the same tests on Linux and Windows.
 particles/
 ├── CMakeLists.txt
 ├── README.md
+├── cmake/
+│   └── check_readme_docs.cmake
 ├── docs/
 │   └── screenshots/       # Current HUD captures used by this README
 ├── vcpkg.json             # SFML dependency for Windows/vcpkg builds
