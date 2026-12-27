@@ -1,12 +1,12 @@
 # Neon Particle Engine
 
-A glowing plasma particle visualizer built with C++ and SFML. Features multiple emitter types, color palettes, physics modes, mouse interaction, motion trails, and a bloom post-processing effect.
+A glowing plasma particle visualizer built with C++ and SFML. Features multiple emitter types, color palettes, physics modes, mouse interaction, motion trails, a bloom post-processing effect, and an on-screen HUD that lists the live controls.
 
-<img width="1280" height="716" alt="Vortex emitter with neon cyan particles" src="https://github.com/user-attachments/assets/b4c717bc-a89a-4bfe-a6bc-79216fc53cf8" />
-<img width="1272" height="719" alt="Particle trails and bloom" src="https://github.com/user-attachments/assets/b4a6398f-d18a-4735-ad32-a686d42a2714" />
-<img width="1253" height="717" alt="Burst emitter with plasma fire palette" src="https://github.com/user-attachments/assets/b9efeeeb-71dc-430f-9085-894ce686d4b7" />
-<img width="1265" height="720" alt="Ring emitter with electric purple palette" src="https://github.com/user-attachments/assets/758413ed-f4d7-4668-bdf3-7d36828f2fa0" />
-<img width="1267" height="708" alt="Line emitter with matrix green palette" src="https://github.com/user-attachments/assets/a9f8a48c-71d6-47a0-b724-82b9ba4e1ab9" />
+![Vortex emitter with neon cyan particles, swirl physics, and the live HUD](docs/screenshots/vortex-cyan.png)
+![Burst emitter with the plasma fire palette and the live HUD](docs/screenshots/burst-fire.png)
+![Ring emitter with the electric purple palette and the live HUD](docs/screenshots/ring-purple.png)
+![Line emitter with the matrix green palette and the live HUD](docs/screenshots/line-green.png)
+![Point emitter with the plasma fire palette and the live HUD](docs/screenshots/point-fire.png)
 
 ## Features
 
@@ -81,7 +81,7 @@ ctest --test-dir build --output-on-failure
 ./build/NeonParticleEngine
 ```
 
-On current Ubuntu releases, `libsfml-dev` provides SFML 3. Older releases may still provide SFML 2.6. Both work.
+Ubuntu 22.04 provides SFML 2.5 and Ubuntu 24.04 provides SFML 2.6 through `libsfml-dev`. Ubuntu 26.04 and later provide SFML 3. Both SFML 2 and SFML 3 work.
 
 Headless smoke tests use `xvfb-run` when it is installed:
 
@@ -149,6 +149,8 @@ GitHub Actions builds and runs the same tests on Linux and Windows.
 particles/
 ├── CMakeLists.txt
 ├── README.md
+├── docs/
+│   └── screenshots/       # Current HUD captures used by this README
 ├── vcpkg.json             # SFML dependency for Windows/vcpkg builds
 ├── include/
 │   ├── AppConfig.h        # Shared limits and defaults
