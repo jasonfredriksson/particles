@@ -23,8 +23,8 @@ CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
 Makefile
-*.cmake
-!CMakeLists.txt
+compile_commands.json
+CMakeUserPresets.json
 
 # Compiled Object files
 *.o
@@ -70,6 +70,3 @@ desktop.ini
 *.tmp
 *.log
 *.zip
-
-# Keep important files
-!files.zip
